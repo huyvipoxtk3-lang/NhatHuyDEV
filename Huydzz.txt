@@ -1,0 +1,365 @@
+--[[ RedzHub Fake VIP - FIXED VERSION
+     Yêu cầu: Executor hỗ trợ hookfunction (Synapse/Fluxus/Delta/Codex)
+     Game: Blox Fruits
+]]
+
+-- ====== CẤU HÌNH ======
+local Settings = {
+    Translator   = false,
+    JoinTeam     = "Pirates", -- "Pirates" hoặc "Marines"
+}
+
+-- ====== BIẾN ESP (bắt buộc phải có) ======
+ESPPlayer     = true   -- ESP người chơi
+IslandESP     = true   -- ESP đảo
+_G.ChestESP   = true   -- ESP rương
+DevilFruitESP = true   -- ESP trái ác quỷ
+FlowerESP     = true   -- ESP hoa
+RealFruitESP  = true   -- ESP trái thật (Apple/Pineapple/Banana)
+_G.AutoFarm   = false  -- Bật auto farm (cần phần farm bên dưới)
+
+-- ====== SERVICES ======
+local Players           = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService        = game:GetService("RunService")
+local CollectionService = game:GetService("CollectionService")
+local HttpService       = game:GetService("HttpService")
+local TeleportService   = game:GetService("TeleportService")
+
+local Plr = Players.LocalPlayer
+
+-- ====== TRANSLATOR (tùy chọn) ======
+if Settings.Translator then
+    pcall(function()
+        _G.RedzTranslator = HttpService:JSONDecode(
+            game:HttpGet("https://raw.githubusercontent.com/PlockScripts/newredz/refs/heads/main/NewTranslator/NewBloxFruits/NewPortuguese.json")
+        )
+    end)
+end
+
+-- ====== JOIN TEAM ======
+local function JoinTeam()
+    local target = (Settings.JoinTeam == "Pirates") and "Pirates" or "Marines"
+    if not Plr.Team or (Plr.Team.Name ~= "Marines" and Plr.Team.Name ~= "Pirates") then
+        pcall(function()
+            ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("CommF_")
+                :InvokeServer("SetTeam", target)
+        end)
+    end
+end
+JoinTeam()
+
+-- ====== HOOK EFFECT (chống lag death/respawn) ======
+pcall(function()
+    hookfunction(require(ReplicatedStorage.Effect.Container.Death), function() end)
+    hookfunction(require(ReplicatedStorage.Effect.Container.Respawn), function() end)
+end)
+
+-- ====== XÁC ĐỊNH WORLD ======
+local World1, World2, World3 = false, false, false
+if game.PlaceId == 2753915549 or game.PlaceId == 85211729168715 then World1 = true
+elseif game.PlaceId == 4442272183 or game.PlaceId == 79091703265657 then World2 = true
+elseif game.PlaceId == 7449423635 or game.PlaceId == 100117331123089 then World3 = true end
+
+-- ====== HÀM TIỆN ÍCH ======
+local Number = math.random(1, 1000000)
+local function round(n) return math.floor(tonumber(n) + 0.5) end
+local function getHead()
+    local c = Plr.Character
+    return c and c:FindFirstChild("Head")
+end
+
+-- ====== ESP NGƯỜI CHƠI ======
+local ESPConnections = {}
+
+local function UpdatePlayerESP()
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player ~= Plr then
+            pcall(function()
+                local char = player.Character
+                if not char then return end
+                local hrp = char:FindFirstChild("HumanoidRootPart")
+                local hum = char:FindFirstChild("Humanoid")
+                if not hrp or not hum then return end
+
+                if not ESPPlayer then
+                    if hrp:FindFirstChild("PlayerESP") then hrp.PlayerESP:Destroy() end
+                    if ESPConnections[player] then
+                        ESPConnections[player]:Disconnect()
+                        ESPConnections[player] = nil
+                    end
+                    return
+                end
+
+                if hrp:FindFirstChild("PlayerESP") then return end
+
+                local gui = Instance.new("BillboardGui")
+                gui.Name = "PlayerESP"
+                gui.Adornee = hrp
+                gui.Size = UDim2.new(0, 200, 0, 50)
+                gui.StudsOffset = Vector3.new(0, 2.5, 0)
+                gui.AlwaysOnTop = true
+                gui.Parent = hrp
+
+                local nameLabel = Instance.new("TextLabel")
+                nameLabel.BackgroundTransparency = 1
+                nameLabel.Size = UDim2.new(1, 0, 0.5, 0)
+                nameLabel.TextStrokeTransparency = 0
+                nameLabel.TextScaled = true
+                nameLabel.Font = Enum.Font.SourceSansBold
+                nameLabel.Parent = gui
+
+                local hpLabel = Instance.new("TextLabel")
+                hpLabel.BackgroundTransparency = 1
+                hpLabel.Size = UDim2.new(1, 0, 0.5, 0)
+                hpLabel.Position = UDim2.new(0, 0, 0.5, 0)
+                hpLabel.TextStrokeTransparency = 0
+                hpLabel.TextScaled = true
+                hpLabel.Font = Enum.Font.SourceSansBold
+                hpLabel.Parent = gui
+
+                ESPConnections[player] = RunService.RenderStepped:Connect(function()
+                    if not ESPPlayer or not char or not hrp or not hum or hum.Health <= 0 then
+                        gui.Enabled = false
+                        return
+                    end
+                    gui.Enabled = true
+                    local myHead = getHead()
+                    if not myHead then return end
+                    local dist = math.floor((myHead.Position - hrp.Position).Magnitude)
+                    nameLabel.Text = player.Name .. " [" .. dist .. "m]"
+                    hpLabel.Text = "[" .. math.floor(hum.Health) .. "/" .. math.floor(hum.MaxHealth) .. "]"
+                    nameLabel.TextColor3 = (player.Team == Plr.Team)
+                        and Color3.fromRGB(0,255,0) or Color3.fromRGB(255,0,0)
+                end)
+            end)
+        end
+    end
+end
+
+-- ====== ESP RƯƠNG ======
+local function UpdateChestESP()
+    for _, chest in ipairs(CollectionService:GetTagged("_ChestTagged")) do
+        pcall(function()
+            if _G.ChestESP and not chest:GetAttribute("IsDisabled") then
+                if chest:FindFirstChild("ChestEsp") then
+                    local head = getHead()
+                    if head then
+                        local d = round((head.Position - chest:GetPivot().Position).Magnitude / 3)
+                        chest.ChestEsp.TextLabel.Text = "Chest\n" .. d .. " M"
+                    end
+                else
+                    local bg = Instance.new("BillboardGui", chest)
+                    bg.Name = "ChestEsp"
+                    bg.ExtentsOffset = Vector3.new(0,1,0)
+                    bg.Size = UDim2.new(1,200,1,30)
+                    bg.Adornee = chest
+                    bg.AlwaysOnTop = true
+                    local tl = Instance.new("TextLabel", bg)
+                    tl.Font = Enum.Font.Code
+                    tl.FontSize = Enum.FontSize.Size14
+                    tl.TextWrapped = true
+                    tl.Size = UDim2.new(1,0,1,0)
+                    tl.TextYAlignment = Enum.TextYAlignment.Top
+                    tl.BackgroundTransparency = 1
+                    tl.TextStrokeTransparency = 0.5
+                    tl.TextColor3 = Color3.fromRGB(255,215,0)
+                end
+            elseif chest:FindFirstChild("ChestEsp") then
+                chest.ChestEsp:Destroy()
+            end
+        end)
+    end
+end
+
+-- ====== ESP TRÁI ÁC QUỶ (rơi) ======
+local function UpdateDevilFruitESP()
+    local head = getHead()
+    if not head then return end
+    for _, v in ipairs(workspace:GetChildren()) do
+        pcall(function()
+            if v:IsA("Tool") and v.Name:find("Fruit") and v:FindFirstChild("Handle") then
+                local handle = v.Handle
+                local espName = "FruitESP"
+                if DevilFruitESP then
+                    if not handle:FindFirstChild(espName) then
+                        local bg = Instance.new("BillboardGui", handle)
+                        bg.Name = espName
+                        bg.Size = UDim2.new(0,220,0,40)
+                        bg.ExtentsOffset = Vector3.new(0,1.5,0)
+                        bg.AlwaysOnTop = true
+                        bg.Adornee = handle
+                        local tl = Instance.new("TextLabel", bg)
+                        tl.Size = UDim2.new(1,0,1,0)
+                        tl.BackgroundTransparency = 1
+                        tl.TextScaled = true
+                        tl.Font = Enum.Font.GothamBold
+                        tl.TextColor3 = Color3.fromRGB(255,0,0)
+                        tl.TextStrokeTransparency = 0
+                    end
+                    local dist = math.floor((head.Position - handle.Position).Magnitude)
+                    handle[espName].TextLabel.Text = v.Name .. " | " .. dist .. "m"
+                elseif handle:FindFirstChild(espName) then
+                    handle[espName]:Destroy()
+                end
+            end
+        end)
+    end
+end
+
+-- ====== ESP HOA ======
+local function UpdateFlowerESP()
+    local head = getHead()
+    if not head then return end
+    for _, v in ipairs(workspace:GetChildren()) do
+        pcall(function()
+            if v.Name == "Flower1" or v.Name == "Flower2" then
+                local espName = "FlowerESP"
+                if FlowerESP then
+                    if not v:FindFirstChild(espName) then
+                        local bg = Instance.new("BillboardGui", v)
+                        bg.Name = espName
+                        bg.Size = UDim2.new(1,200,1,30)
+                        bg.ExtentsOffset = Vector3.new(0,1,0)
+                        bg.Adornee = v
+                        bg.AlwaysOnTop = true
+                        local tl = Instance.new("TextLabel", bg)
+                        tl.Size = UDim2.new(1,0,1,0)
+                        tl.BackgroundTransparency = 1
+                        tl.Font = Enum.Font.GothamSemibold
+                        tl.FontSize = Enum.FontSize.Size14
+                        tl.TextStrokeTransparency = 0.5
+                        tl.TextYAlignment = Enum.TextYAlignment.Top
+                    end
+                    local d = round((head.Position - v.Position).Magnitude / 3)
+                    local tl = v[espName].TextLabel
+                    if v.Name == "Flower1" then
+                        tl.Text = "Blue Flower | " .. d .. "m"
+                        tl.TextColor3 = Color3.fromRGB(0,100,255)
+                    else
+                        tl.Text = "Red Flower | " .. d .. "m"
+                        tl.TextColor3 = Color3.fromRGB(255,0,0)
+                    end
+                elseif v:FindFirstChild(espName) then
+                    v[espName]:Destroy()
+                end
+            end
+        end)
+    end
+end
+
+-- ====== ESP TRÁI THẬT (Apple/Pineapple/Banana) ======
+local function UpdateRealFruitESP()
+    local head = getHead()
+    if not head then return end
+    local spawners = {
+        { name = "AppleSpawner",    color = Color3.fromRGB(255,0,0) },
+        { name = "PineappleSpawner",color = Color3.fromRGB(255,174,0) },
+        { name = "BananaSpawner",   color = Color3.fromRGB(251,255,0) },
+    }
+    for _, sp in ipairs(spawners) do
+        pcall(function()
+            local container = workspace:FindFirstChild(sp.name)
+            if not container then return end
+            for _, tool in ipairs(container:GetChildren()) do
+                if tool:IsA("Tool") and tool:FindFirstChild("Handle") then
+                    local handle = tool.Handle
+                    local espName = "RealFruitESP"
+                    if RealFruitESP then
+                        if not handle:FindFirstChild(espName) then
+                            local bg = Instance.new("BillboardGui", handle)
+                            bg.Name = espName
+                            bg.Size = UDim2.new(1,200,1,30)
+                            bg.ExtentsOffset = Vector3.new(0,1,0)
+                            bg.Adornee = handle
+                            bg.AlwaysOnTop = true
+                            local tl = Instance.new("TextLabel", bg)
+                            tl.Size = UDim2.new(1,0,1,0)
+                            tl.BackgroundTransparency = 1
+                            tl.Font = Enum.Font.GothamSemibold
+                            tl.FontSize = Enum.FontSize.Size14
+                            tl.TextStrokeTransparency = 0.5
+                            tl.TextColor3 = sp.color
+                            tl.TextYAlignment = Enum.TextYAlignment.Top
+                        end
+                        local d = round((head.Position - handle.Position).Magnitude / 3)
+                        handle[espName].TextLabel.Text = tool.Name .. " | " .. d .. "m"
+                    elseif handle:FindFirstChild(espName) then
+                        handle[espName]:Destroy()
+                    end
+                end
+            end
+        end)
+    end
+end
+
+-- ====== ESP ĐẢO ======
+local function UpdateIslandESP()
+    pcall(function()
+        local origin = workspace:FindFirstChild("_WorldOrigin")
+        if not origin then return end
+        local locations = origin:FindFirstChild("Locations")
+        if not locations then return end
+        local head = getHead()
+        if not head then return end
+        for _, loc in ipairs(locations:GetChildren()) do
+            pcall(function()
+                if IslandESP and loc.Name ~= "Sea" then
+                    if not loc:FindFirstChild("NameEsp") then
+                        local bg = Instance.new("BillboardGui", loc)
+                        bg.Name = "NameEsp"
+                        bg.Size = UDim2.new(1,200,1,30)
+                        bg.ExtentsOffset = Vector3.new(0,1,0)
+                        bg.Adornee = loc
+                        bg.AlwaysOnTop = true
+                        local tl = Instance.new("TextLabel", bg)
+                        tl.Size = UDim2.new(1,0,1,0)
+                        tl.BackgroundTransparency = 1
+                        tl.Font = Enum.Font.GothamSemibold
+                        tl.FontSize = Enum.FontSize.Size14
+                        tl.TextStrokeTransparency = 0.5
+                        tl.TextColor3 = Color3.fromRGB(8,247,255)
+                        tl.TextYAlignment = Enum.TextYAlignment.Top
+                    end
+                    local d = round((head.Position - loc.Position).Magnitude / 3)
+                    loc.NameEsp.TextLabel.Text = loc.Name .. "\n" .. d .. "m"
+                elseif loc:FindFirstChild("NameEsp") then
+                    loc.NameEsp:Destroy()
+                end
+            end)
+        end
+    end)
+end
+
+-- ====== HOP SERVER ======
+function Hop()
+    local placeId = game.PlaceId
+    local function tryHop()
+        local url = "https://games.roblox.com/v1/games/" .. placeId .. "/servers/Public?sortOrder=Asc&limit=100"
+        local ok, res = pcall(function() return HttpService:JSONDecode(game:HttpGet(url)) end)
+        if not ok or not res or not res.data then return end
+        for _, srv in ipairs(res.data) do
+            if srv.playing < srv.maxPlayers then
+                pcall(function()
+                    TeleportService:TeleportToPlaceInstance(placeId, srv.id, Plr)
+                end)
+                return
+            end
+        end
+    end
+    tryHop()
+end
+
+-- ====== VÒNG LẶP CHÍNH ======
+task.spawn(function()
+    while task.wait(0.5) do
+        pcall(UpdatePlayerESP)
+        pcall(UpdateChestESP)
+        pcall(UpdateDevilFruitESP)
+        pcall(UpdateFlowerESP)
+        pcall(UpdateRealFruitESP)
+        pcall(UpdateIslandESP)
+    end
+end)
+
+print("[RedzHub Fixed] ESP loaded ✅ | Farm: " .. tostring(_G.AutoFarm))
